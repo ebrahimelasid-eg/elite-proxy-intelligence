@@ -1,5 +1,29 @@
 # Changes
 
+## 2026-12-24 - second validation tier: alive is not browser-usable
+
+Measured on the 9Hits proxy pool: of 8 proxies that passed our first check (a completed
+HTTPS request to the echo Worker returning a different exit IP), 0 passed a browser-grade
+check. Their throughput was 25.4 and 90.3 KB/s at best, three failed the bulk transfer and
+two failed the TLS handshake outright.
+
+**The two tiers** - `config/settings.py` (`browser_usable`), `core/validation_engine.py`
+- `alive`: the connection, protocol, latency, stability, throughput and privacy probes ran
+  and the proxy answered. Unchanged meaning, unchanged count.
+- `browser_usable`: additionally requires a completed bulk transfer at or above
+  `min_throughput_kbps` (default 100 KB/s) and stability at or above `min_stability_pct`
+  (default 80%). `require_verified_privacy` adds the privacy verdict as a third condition.
+- Both numbers are reported side by side in `RunStats.as_dict()` (`passed`, `browser_usable`)
+  and stored per proxy in `proxies.browser_usable` / `proxies.browser_usable_reason`, with
+  the reason kept when the bar is missed (`throughput_below_bar`, `stability_below_bar`,
+  `throughput_failed`, `stability_failed`, `privacy_unverified`).
+- Existing rows migrate in place: `ALTER TABLE proxies ADD COLUMN browser_usable BOOLEAN
+  DEFAULT 0` and `browser_usable_reason VARCHAR(64)`. Nothing is dropped or rebuilt.
+
+**Why it matters** - a pool fed on "alive" proxies looks populated and delivers nothing: the
+9Hits Viewer stalled on all three sessions it was given. The stricter tier is what decides
+whether a pool is worth using at all.
+
 ## 2026-12-24 - source acceptance policy, two separate scores, data preservation
 
 Requested by the operator: a missing licence file is not proof that a source is unlawful,

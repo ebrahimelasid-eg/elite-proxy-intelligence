@@ -34,6 +34,7 @@ class RunStats:
     failed: int = 0
     skipped: int = 0
     elite: int = 0
+    browser_usable: int = 0
     anonymous: int = 0
     transparent: int = 0
     privacy_unknown: int = 0
@@ -45,11 +46,33 @@ class RunStats:
         return {
             "tested": self.tested, "passed": self.passed, "failed": self.failed,
             "skipped": self.skipped, "elite": self.elite, "anonymous": self.anonymous,
+            "browser_usable": self.browser_usable,
             "transparent": self.transparent, "privacy_unknown": self.privacy_unknown,
             "errors": dict(sorted(self.errors.items())),
             "elapsed_s": round(elapsed, 1),
             "probes_per_hour": round(self.tested / elapsed * 3600, 1) if self.tested else 0.0,
         }
+
+
+def browser_usable_check(throughput, stability, privacy, cfg) -> tuple:
+    """Second, stricter tier on top of "alive".
+
+    Returns (usable, reason).  A proxy is browser-usable only when the bulk
+    transfer completed above the throughput bar and the rounds stayed stable;
+    optionally the privacy verdict must also be verified.  "Alive" keeps its
+    own meaning and its own count: both numbers are reported side by side.
+    """
+    if not getattr(throughput, "success", False):
+        return False, "throughput_failed"
+    if (getattr(throughput, "kbps", 0) or 0) < cfg.min_throughput_kbps:
+        return False, "throughput_below_bar"
+    if not getattr(stability, "success", False):
+        return False, "stability_failed"
+    if (getattr(stability, "stability_pct", 0) or 0) < cfg.min_stability_pct:
+        return False, "stability_below_bar"
+    if cfg.require_verified_privacy and getattr(privacy, "verdict", "") != "verified_anonymous":
+        return False, "privacy_unverified"
+    return True, None
 
 
 class ValidationEngine:
@@ -236,6 +259,8 @@ class ValidationEngine:
         breakdown = self.scoring.score(metrics)
         elite = self.scoring.is_elite(metrics, breakdown,
                                       source_trust_status=row.get("source_trust_status", "pending"))
+        usable, usable_reason = browser_usable_check(
+            throughput, stability, privacy, settings.browser_usable)
 
         fields = {
             "protocol": live.protocol,
@@ -255,9 +280,13 @@ class ValidationEngine:
                 hours=settings.engine.revalidate_after_hours),
             "consecutive_failures": 0,
             "last_error_code": None,
+            "browser_usable": usable,
+            "browser_usable_reason": usable_reason,
         }
         self.repo.apply_outcome(row["id"], fields, reason="validation passed")
         self.stats.passed += 1
+        if usable:
+            self.stats.browser_usable += 1
         if elite:
             self.stats.elite += 1
         elif privacy.verdict == "verified_anonymous":
@@ -267,9 +296,11 @@ class ValidationEngine:
         else:
             self.stats.privacy_unknown += 1
         self.repo.log("test", f"alive {live.display} score={breakdown.total:.1f} "
-                              f"privacy={privacy.verdict}",
+                              f"privacy={privacy.verdict} "
+                              f"browser_usable={usable}",
                       detail={"proxy_id": row["id"], "breakdown": breakdown.as_dict(),
-                              "elite": elite})
+                              "elite": elite, "browser_usable": usable,
+                              "browser_usable_reason": usable_reason})
 
     def _mark_dead(self, row: dict, code: str) -> None:
         failures = 1

@@ -74,6 +74,20 @@ class ProbeSettings(BaseModel):
         return {"X-Elite-Key": self.echo_secret} if self.echo_secret else {}
 
 
+class BrowserUsableSettings(BaseModel):
+    """Second, stricter tier: a proxy that a real browser could use.
+
+    "Alive" only proves the proxy carried one request.  A browser-grade test
+    additionally needs a completed TLS handshake with a verified certificate,
+    enough throughput to load a page, and stability across rounds.  Both
+    numbers are kept: a proxy can be alive and not browser-usable.
+    """
+
+    min_throughput_kbps: float = 100.0
+    min_stability_pct: float = 80.0
+    require_verified_privacy: bool = False
+
+
 class EngineSettings(BaseModel):
     concurrency: int = Field(default=50, ge=1, le=500)
     batch_size: int = Field(default=500, ge=10, le=20000)
@@ -91,6 +105,7 @@ class EngineSettings(BaseModel):
 class Settings(BaseModel):
     engine: EngineSettings = EngineSettings()
     probe: ProbeSettings = ProbeSettings()
+    browser_usable: BrowserUsableSettings = BrowserUsableSettings()
     weights: Weights = Weights()
     thresholds: Thresholds = Thresholds()
     sources_file: Path = CONFIG_DIR / "sources.yaml"

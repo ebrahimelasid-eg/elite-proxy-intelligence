@@ -20,6 +20,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
@@ -127,6 +128,9 @@ class Proxy(Base):
     asn_org: Mapped[str | None] = mapped_column(String(200), nullable=True)
     anonymity: Mapped[str] = mapped_column(String(24), default="privacy_unknown", index=True)
     source_trust_score: Mapped[float] = mapped_column(Float, default=0.0, index=True)
+    browser_usable: Mapped[bool] = mapped_column(Boolean, default=False,
+                                                server_default=text("0"), index=True)
+    browser_usable_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
     source_trust_status: Mapped[str] = mapped_column(String(16), default="pending", index=True)
     score: Mapped[float] = mapped_column(Float, default=0.0, index=True)
 

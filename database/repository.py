@@ -78,6 +78,8 @@ class Repository:
         "proxies": [
             ("source_trust_score", "FLOAT DEFAULT 0"),
             ("source_trust_status", "VARCHAR(16) DEFAULT 'pending'"),
+            ("browser_usable", "BOOLEAN DEFAULT 0"),
+            ("browser_usable_reason", "VARCHAR(64)"),
         ],
     }
 
