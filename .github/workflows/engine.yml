@@ -58,8 +58,16 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-      - name: Commit published data
+      - name: Check the report has real numbers
+        id: guard
         if: always()
+        run: |
+          COUNT=$(python -c "import json;print(json.load(open('docs/data/results.json'))['counts']['candidates_total'])" 2>/dev/null || echo 0)
+          echo "candidates_total=$COUNT"
+          if [ "$COUNT" -gt 0 ]; then echo "has_data=true" >> "$GITHUB_OUTPUT"; else echo "has_data=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Commit published data
+        if: always() && steps.guard.outputs.has_data == 'true'
         run: |
           git config user.name "elite-proxy-bot"
           git config user.email "actions@users.noreply.github.com"
