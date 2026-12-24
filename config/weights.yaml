@@ -1,0 +1,22 @@
+# Scoring weights.
+#
+# TODO(spec section 7): the user's specification message that carried the
+# quality-score weights and the exact table list never arrived.  These values
+# are provisional defaults, used by the tests and by the first runs, and are
+# overridable here without touching code.  When the real weights land, replace
+# the numbers below; nothing else changes.
+weights:
+  latency: 30
+  stability: 30
+  throughput: 20
+  privacy: 15
+  protocol: 5
+
+thresholds:
+  latency_full_ms: 200
+  latency_zero_ms: 5000
+  throughput_full_kbps: 2000
+  elite_min_score: 70
+  elite_max_latency_ms: 1500
+  elite_min_stability_pct: 90
+  elite_min_samples: 3

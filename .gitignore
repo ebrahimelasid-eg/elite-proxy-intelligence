@@ -1,0 +1,15 @@
+# never commit the working database or its backups (too large, and rebuilt by each run)
+data/proxies.sqlite
+data/proxies.sqlite-wal
+data/proxies.sqlite-shm
+data/backups/
+# published results ARE committed (the dashboard reads them)
+!data/results.json
+!data/meta.json
+!data/logs/
+.venv/
+__pycache__/
+*.pyc
+.env
+.pytest_cache/
+artifacts/

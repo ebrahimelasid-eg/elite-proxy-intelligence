@@ -1,0 +1,44 @@
+# Sources.
+#
+# Licence status is decided from the repository's own licence file, checked at
+# fetch time; the value here is only an override with a reason.  A repository
+# with no licence file is all-rights-reserved, so it stays blocked until an
+# operator records permission here (license_status: granted, with a note).
+github_lists:
+  - key: madeval_free_proxy_list
+    name: MADEVAL free-proxy-list
+    repo: MADEVAL/free-proxy-list
+    include: ["mix.txt", "http.txt", "https.txt", "socks4.txt", "socks5.txt", "elite.txt", "anonymous.txt"]
+    exclude: ["ips.txt", "no-ports.txt", "summary.txt"]
+    default_protocol: unknown
+
+  - key: monosans_proxy_list
+    name: monosans proxy-list
+    repo: monosans/proxy-list
+    include: ["proxies/*.txt"]
+    default_protocol: unknown
+
+  - key: vann_dev_proxy_list
+    name: Vann-Dev proxy-list
+    repo: Vann-Dev/proxy-list
+    include: ["proxies/http.txt", "proxies/https.txt", "proxies/socks4.txt", "proxies/socks5.txt"]
+    default_protocol: unknown
+    # no licence file in the repository -> blocked until permission is recorded
+    license_status: review_required
+    license_note: "repository has no licence file; treat as all rights reserved"
+
+  - key: skillter_proxygather
+    name: Skillter ProxyGather
+    repo: Skillter/ProxyGather
+    include: ["proxies/working-proxies-*.txt"]
+    default_protocol: unknown
+    license_status: review_required
+    license_note: "repository has no licence file; treat as all rights reserved"
+
+  - key: roote_proxy_list
+    name: r00tee Proxy-List
+    repo: r00tee/Proxy-List
+    include: ["Https.txt", "Socks4.txt", "Socks5.txt"]
+    default_protocol: unknown
+    license_status: review_required
+    license_note: "repository has no licence file; treat as all rights reserved"

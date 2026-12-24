@@ -1,0 +1,106 @@
+# Commercial providers (spec section 2).
+#
+# `endpoint_template` is intentionally null for every provider until the real
+# API path has been read from that provider's own documentation and verified.
+# The adapter then reports "endpoint template not verified from provider docs"
+# instead of inventing a URL.  Fill one in and it becomes live.
+#
+# Credentials come from GitHub Actions secrets named <KEY>_USERNAME /
+# <KEY>_PASSWORD or <KEY>_TOKEN.  They are never written to the repository.
+providers:
+  - key: brightdata
+    name: Bright Data
+    docs_url: https://docs.brightdata.com/
+    auth_style: bearer
+    endpoint_template: null
+    notes: "proxy zones and list API documented in the customer dashboard"
+  - key: oxylabs
+    name: Oxylabs
+    docs_url: https://developers.oxylabs.io/
+    auth_style: basic
+    endpoint_template: null
+  - key: decodo
+    name: Decodo (ex-Smartproxy)
+    docs_url: https://help.decodo.com/
+    auth_style: basic
+    endpoint_template: null
+  - key: soax
+    name: SOAX
+    docs_url: https://docs.soax.com/
+    auth_style: basic
+    endpoint_template: null
+  - key: iproyal
+    name: IPRoyal
+    docs_url: https://docs.iproyal.com/
+    auth_style: basic
+    endpoint_template: null
+  - key: webshare
+    name: Webshare
+    docs_url: https://apidocs.webshare.io/
+    auth_style: bearer
+    endpoint_template: null
+  - key: netnut
+    name: NetNut
+    docs_url: https://netnut.io/docs/
+    auth_style: basic
+    endpoint_template: null
+  - key: rayobyte
+    name: Rayobyte
+    docs_url: https://support.rayobyte.com/
+    auth_style: basic
+    endpoint_template: null
+  - key: infatica
+    name: Infatica
+    docs_url: https://docs.infatica.io/
+    auth_style: basic
+    endpoint_template: null
+  - key: dataimpulse
+    name: DataImpulse
+    docs_url: https://dataimpulse.com/documentation/
+    auth_style: basic
+    endpoint_template: null
+  - key: evomi
+    name: Evomi
+    docs_url: https://docs.evomi.com/
+    auth_style: basic
+    endpoint_template: null
+  - key: proxyrack
+    name: ProxyRack
+    docs_url: https://proxyrack.com/docs/
+    auth_style: query
+    endpoint_template: null
+  - key: geonode
+    name: Geonode
+    docs_url: https://docs.geonode.com/
+    auth_style: bearer
+    endpoint_template: null
+  - key: proxidize
+    name: Proxidize
+    docs_url: https://docs.proxidize.com/
+    auth_style: bearer
+    endpoint_template: null
+  - key: proxyempire
+    name: ProxyEmpire
+    docs_url: https://docs.proxyempire.io/
+    auth_style: basic
+    endpoint_template: null
+  - key: thordata
+    name: ThorData
+    docs_url: https://docs.thordata.com/
+    auth_style: basic
+    endpoint_template: null
+  - key: nodemaven
+    name: NodeMaven
+    docs_url: https://nodemaven.com/docs/
+    auth_style: basic
+    endpoint_template: null
+  - key: marsproxies
+    name: MarsProxies
+    docs_url: https://marsproxies.com/documentation/
+    auth_style: basic
+    endpoint_template: null
+  - key: squidproxies
+    name: SquidProxies
+    docs_url: https://www.squidproxies.com/
+    auth_style: basic
+    endpoint_template: null

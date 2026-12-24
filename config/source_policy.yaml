@@ -1,0 +1,73 @@
+# Source acceptance policy (replaces a plain licence check).
+#
+# Four categories, per the operator's instruction:
+#   licensed_trusted  - a licence that permits this use, or written permission
+#   public_open       - public and open: the owner states the data may be used
+#   review_required   - terms unclear or restrictive; kept, not used, pending review
+#   excluded          - proven stolen, breached or collected without permission
+#
+# `terms` is one of: explicit_permission | restricted | none
+# `permission_verified` is true only when written permission is on file.
+#
+# Every finding below records the evidence it came from, so the decision can be
+# re-checked without re-reading the repository.
+sources:
+  madeval_free_proxy_list:
+    category: licensed_trusted
+    terms: explicit_permission
+    permission_verified: true
+    license: MIT
+    evidence:
+      license_file: LICENSE (MIT), detected by the GitHub API
+      note: "MIT permits use, modification and redistribution with attribution"
+
+  monosans_proxy_list:
+    category: licensed_trusted
+    terms: explicit_permission
+    permission_verified: true
+    license: MIT
+    evidence:
+      license_file: LICENSE (MIT), detected by the GitHub API
+      note: "MIT permits use, modification and redistribution with attribution"
+
+  skillter_proxygather:
+    category: public_open
+    terms: explicit_permission
+    permission_verified: false
+    license: none
+    evidence:
+      readme_quote: "These URLs link directly to the raw, automatically-updated proxy lists. You can integrate them right into your projects."
+      readme_notice: "I do not host the provided proxies. The code is designed to only collect publicly listed proxies ... I condemn malicious use, please use proxies responsibly."
+      license_file: none present
+      note: "owner publishes the lists for integration and states they are publicly listed proxies; no formal licence, so permission rests on the README statement"
+
+  vann_dev_proxy_list:
+    category: review_required
+    terms: restricted
+    permission_verified: false
+    license: none
+    evidence:
+      readme_quote: "These are public proxies. They are unreliable, may log your traffic and may be malicious. Use them for learning and testing only."
+      upstream_sources: "README lists proxifly/free-proxy-list, zloi-user/hideip.me, free-proxy-list.net, sslproxies.org, us-proxy.org and 40+ scraped sources"
+      license_file: none present
+      note: "use is explicitly limited to learning and testing, and the data is re-published from many upstream scrapers whose own terms are not shown"
+
+  roote_proxy_list:
+    category: review_required
+    terms: none
+    permission_verified: false
+    license: none
+    evidence:
+      readme_size_bytes: 624
+      readme_content: "publishes three raw URLs (Https.txt, Socks4.txt, Socks5.txt) with no statement about reuse"
+      license_file: none present
+      note: "no terms of any kind, so reuse cannot be established either way"
+
+  # commercial providers inherit the provider agreement; they are never
+  # "licensed_trusted" until a subscription and its terms exist
+  providers:
+    category: review_required
+    terms: restricted
+    permission_verified: false
+    evidence:
+      note: "no subscription or provider agreement on file; terms govern use and testing"

@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<title>Elite Proxy Intelligence</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="dot"></span>
+    <h1>ELITE PROXY INTELLIGENCE</h1>
+  </div>
+  <p class="sub" id="generated">loading…</p>
+</header>
+
+<nav id="tabs">
+  <button data-view="dashboard" class="active">Dashboard</button>
+  <button data-view="sources">Sources</button>
+  <button data-view="providers">Providers</button>
+  <button data-view="testing">Testing</button>
+  <button data-view="elite">Elite Results</button>
+  <button data-view="pending">Pending Review</button>
+  <button data-view="logs">Logs</button>
+</nav>
+
+<main>
+  <section id="view-dashboard" class="view active">
+    <div class="cards" id="stat-cards"></div>
+    <h2>Sources</h2>
+    <div id="dash-sources" class="table-wrap"></div>
+    <h2>Top Elite</h2>
+    <div id="dash-elite" class="table-wrap"></div>
+  </section>
+
+  <section id="view-sources" class="view">
+    <h2>Configured sources</h2>
+    <p class="hint">A source with no licence file is all-rights-reserved: it stays blocked until permission is recorded.</p>
+    <div id="sources-table" class="table-wrap"></div>
+  </section>
+
+  <section id="view-providers" class="view">
+    <h2>Commercial providers</h2>
+    <p class="hint">Credentials live in Actions secrets. A provider with no verified endpoint or no credentials is reported as such, never faked.</p>
+    <div id="providers-table" class="table-wrap"></div>
+  </section>
+
+  <section id="view-testing" class="view">
+    <h2>Testing</h2>
+    <div class="cards" id="testing-cards"></div>
+    <h3>Failure reasons</h3>
+    <div id="testing-errors" class="table-wrap"></div>
+  </section>
+
+  <section id="view-elite" class="view">
+    <h2>Elite results</h2>
+    <div class="filters">
+      <label>Protocol<select id="f-protocol"><option value="">any</option></select></label>
+      <label>Country<select id="f-country"><option value="">any</option></select></label>
+      <label>Provider<select id="f-provider"><option value="">any</option></select></label>
+      <label>Network<select id="f-network">
+        <option value="">any</option><option>datacenter</option><option>residential</option>
+        <option>isp</option><option>mobile</option><option>unknown</option></select></label>
+      <label>Min score<input id="f-score" type="number" min="0" max="100" placeholder="0"></label>
+      <label>Max latency ms<input id="f-latency" type="number" min="0" placeholder="any"></label>
+      <label>Min stability %<input id="f-stability" type="number" min="0" max="100" placeholder="any"></label>
+    </div>
+    <div class="export-row">
+      <button id="export-json">Export JSON</button>
+      <button id="export-csv">Export CSV</button>
+      <button id="export-txt">Export TXT</button>
+      <span id="elite-count" class="hint"></span>
+    </div>
+    <div id="elite-table" class="table-wrap"></div>
+  </section>
+
+  <section id="view-pending" class="view">
+    <h2>Pending licence review</h2>
+    <p class="hint">Collected and kept, with their technical results, but not used and never Elite until the source question is settled. He can promote or drop rows from here.</p>
+    <div id="pending-table" class="table-wrap"></div>
+  </section>
+
+  <section id="view-logs" class="view">
+    <h2>Logs</h2>
+    <div class="log-tabs" id="log-tabs">
+      <button data-log="import" class="active">Import</button>
+      <button data-log="test">Tests</button>
+      <button data-log="error">Errors</button>
+      <button data-log="source_update">Source updates</button>
+      <button data-log="admin">Admin</button>
+    </div>
+    <div id="log-table" class="table-wrap"></div>
+  </section>
+</main>
+
+<footer>
+  <p>Numbers on this page are queries over <code>data/proxies.sqlite</code>. Nothing is estimated.</p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>
