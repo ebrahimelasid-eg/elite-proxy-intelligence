@@ -52,13 +52,15 @@ async function loadAll() {
 function renderDashboard() {
   const counts = state.results.counts || {};
   const cards = [
-    ['Candidates imported', fmt(counts.candidates_total), 'unique addresses'],
-    ['Tested', fmt(counts.tested), 'real probes'],
-    ['Alive', fmt(counts.alive), 'connection passed'],
+    ['Candidates imported', fmt(counts.candidates_total), 'unique addresses in the database'],
+    ['Engine probes', fmt(counts.engine_probes), 'full pipeline: connection, latency, stability, privacy'],
+    ['Scale probes', fmt(counts.scale_tested), 'one fast transfer each, not a dead verdict'],
+    ['Verified alive', fmt(counts.verified_alive), 'carried a full transfer'],
+    ['Verified dead', fmt(counts.verified_dead), 'failed after retries'],
     ['Privacy passed', fmt(counts.privacy_passed), 'elite + anonymous'],
-    ['Elite', fmt(counts.elite), 'all gates passed'],
-    ['Success rate', pct(counts.success_rate_pct), 'alive / tested'],
-    ['Mean latency', counts.avg_latency_ms ? counts.avg_latency_ms + ' ms' : '—', 'median of samples'],
+    ['Elite', fmt(counts.elite), 'every gate, including source trust'],
+    ['Success rate', pct(counts.success_rate_pct), 'alive / (alive + dead)'],
+    ['Mean latency', counts.avg_latency_ms ? counts.avg_latency_ms + ' ms' : '—', 'median of samples, alive only'],
     ['Mean stability', counts.avg_stability_pct ? counts.avg_stability_pct + ' %' : '—', 'across alive'],
   ];
   $('#stat-cards').innerHTML = cards.map(([k, v, n]) =>
@@ -118,7 +120,9 @@ function renderTesting() {
   const counts = state.results.counts || {};
   const run = state.results.run || {};
   const cards = [
-    ['Tested', fmt(run.tested !== undefined ? run.tested : counts.tested), ''],
+    ['Engine probes (all runs)', fmt(counts.engine_probes), 'connection, latency, stability, privacy'],
+    ['Scale probes (all runs)', fmt(counts.scale_probes), 'one fast transfer each'],
+    ['This run tested', fmt(run.tested !== undefined ? run.tested : 0), ''],
     ['Passed', fmt(run.passed), ''],
     ['Failed', fmt(run.failed), ''],
     ['Elapsed', run.elapsed_s ? run.elapsed_s + ' s' : '—', ''],
@@ -193,6 +197,8 @@ function renderElite() {
     { label: 'Stab %', value: (r) => (r.stability_pct === null ? '—' : r.stability_pct) },
     { label: 'Country', value: (r) => r.country || '—' },
     { label: 'ASN', value: (r) => r.asn || '—' },
+    { label: 'Source trust', value: (r) => r.trust_category || '—' },
+    { label: 'Trust basis', value: (r) => r.trust_reason || '—' },
     { label: 'Verified', value: (r) => (r.last_tested_at ? new Date(r.last_tested_at).toLocaleString() : '—') },
   ]);
 }
@@ -207,6 +213,7 @@ function renderPending() {
     { label: 'Technical', value: (r) => r.technical_score },
     { label: 'Source trust', value: (r) => r.source_trust_score },
     { label: 'Status', key: 'status' },
+    { label: 'Why it is pending', value: (r) => r.trust_reason || 'source trust not settled' },
     { label: 'Last tested', value: (r) => (r.last_tested_at ? new Date(r.last_tested_at).toLocaleString() : 'not tested') },
   ]) : '<p class="hint">Nothing pending review.</p>';
 }

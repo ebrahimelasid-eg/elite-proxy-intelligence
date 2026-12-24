@@ -1,3 +1,16 @@
+## 2026-12-24 - scale probe run, tier-2 survival, dashboard honesty pass
+
+- Scale probe: 274,369 candidates, one 262 KB transfer each, 50 KB/s bar.
+  1,968 reachable, 1,043 full transfer, 194 at >=50 KB/s, 39 at >=100 KB/s.
+- Imported as its own run record (mode `scale_probe`, kind `scale_probe`) with a
+  per-row reason. A one-shot probe never sets `dead`; that verdict stays with
+  retried tests.
+- Tier 2 on the 194 survivors: 81 passed all three samples at 50 KB/s, 19 at
+  100 KB/s, 88 could not complete a repeat sample.
+- Dashboard: engine probes, scale probes, verified alive and verified dead are
+  now separate tiles with their own wording; success rate is alive/(alive+dead).
+- Pending Review and Elite rows carry the source-trust reason per row.
+
 # Changes
 
 ## 2026-12-24 - second validation tier: alive is not browser-usable

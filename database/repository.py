@@ -353,6 +353,43 @@ class Repository:
             s.commit()
 
     # -------------------------------------------------------------- reporting
+
+    # ----------------------------------------------------------- trust reasons
+    def _trust_reasons(self, s, proxy_ids):
+        """Per-proxy source-trust reason, so a row can never be read as approved.
+
+        One query for all rows; a proxy seen in several sources reports the
+        strictest one, which is what decides whether it may ever reach Elite.
+        """
+        if not proxy_ids:
+            return {}
+        rows = s.execute(
+            select(ProxySource.proxy_id, Source.key, Source.trust_category,
+                   Source.trust_score, Source.license, Source.license_status, Source.review_note)
+            .join(Source, Source.id == ProxySource.source_id)
+            .where(ProxySource.proxy_id.in_(proxy_ids))
+        ).all()
+        rank = {"excluded": 3, "review_required": 2, "public_open": 1, "licensed_trusted": 0}
+        out = {}
+        for proxy_id, key, category, score, license_, license_status, note in rows:
+            category = category or "review_required"
+            if license_ in (None, "", "none", "unknown") or (license_status or "") != "verified":
+                reason = ("licence not verified for source " + str(key) +
+                          " (recorded: " + str(license_ or "none") + ", " +
+                          str(license_status or "unverified") + ")")
+            elif category == "review_required":
+                reason = note or ("source " + str(key) + " is flagged for review")
+            elif category == "excluded":
+                reason = note or ("source " + str(key) + " is excluded")
+            else:
+                reason = "source " + str(key) + " settled (" + str(category) + ")"
+            item = {"trust_source": key, "trust_category": category,
+                    "source_trust_score": round(score or 0.0, 1), "trust_reason": reason}
+            current = out.get(proxy_id)
+            if current is None or rank.get(category, 0) > rank.get(current["trust_category"], 0):
+                out[proxy_id] = item
+        return out
+
     def counts(self) -> dict:
         with self.Session() as s:
             total = s.scalar(select(func.count(Proxy.id))) or 0
@@ -389,6 +426,15 @@ class Repository:
                 select(func.count(Source.id)).where(Source.last_status.in_(("blocked", "error")))
             ) or 0
             results = s.scalar(select(func.count(TestResult.id))) or 0
+            scale_probes = s.scalar(
+                select(func.count(TestResult.id)).where(TestResult.kind == "scale_probe")
+            ) or 0
+            engine_probes = results - scale_probes
+            scale_tested = s.scalar(
+                select(func.count(func.distinct(TestResult.proxy_id)))
+                .where(TestResult.kind == "scale_probe")
+            ) or 0
+            dead = s.scalar(select(func.count(Proxy.id)).where(Proxy.status == "dead")) or 0
             trust = dict(s.execute(
                 select(Proxy.source_trust_status, func.count()).group_by(Proxy.source_trust_status)
             ).all())
@@ -411,11 +457,16 @@ class Repository:
                 "sources_ok": sources_ok,
                 "sources_failed_or_blocked": sources_blocked,
                 "test_result_rows": results,
+                "engine_probes": engine_probes,
+                "scale_probes": scale_probes,
+                "scale_tested": scale_tested,
+                "verified_alive": alive,
+                "verified_dead": dead,
                 "trust_settled": trust.get("settled", 0),
                 "trust_pending": trust.get("pending", 0),
                 "trust_excluded": trust.get("excluded", 0),
                 "avg_source_trust_score": round(avg_trust, 1) if avg_trust else None,
-                "success_rate_pct": round(alive / tested * 100, 2) if tested else 0.0,
+                "success_rate_pct": round(alive / (alive + dead) * 100, 2) if (alive + dead) else 0.0,
             }
 
     def elite_rows(self, limit: int = 5000, filters: Optional[dict] = None) -> List[dict]:
@@ -442,8 +493,12 @@ class Repository:
             if filters.get("min_stability") is not None:
                 stmt = stmt.where(Proxy.stability_pct >= float(filters["min_stability"]))
             stmt = stmt.order_by(Proxy.score.desc()).limit(limit)
-            return [
-                {
+            proxies = list(s.scalars(stmt))
+            reasons = self._trust_reasons(s, [p.id for p in proxies])
+            out = []
+            for p in proxies:
+                info = reasons.get(p.id, {})
+                out.append({
                     "address": p.address, "protocol": p.protocol, "host": p.host, "port": p.port,
                     "country": p.country, "asn": p.asn, "asn_org": p.asn_org,
                     "provider": p.provider_key, "network_type": p.network_type,
@@ -452,9 +507,14 @@ class Repository:
                     "stability_pct": p.stability_pct, "throughput_kbps": p.throughput_kbps,
                     "exit_ip": p.exit_ip, "last_tested_at": _iso(p.last_tested_at),
                     "first_seen_at": _iso(p.first_seen_at), "has_auth": p.has_auth,
-                }
-                for p in s.scalars(stmt)
-            ]
+                    "trust_category": info.get("trust_category", p.source_trust_status),
+                    "trust_source": info.get("trust_source", "unknown"),
+                    "trust_reason": info.get("trust_reason",
+                                             "source trust not settled: this row may not be used"),
+                    "source_trust_score": info.get("source_trust_score",
+                                                   round(p.source_trust_score, 1)),
+                })
+            return out
 
     def source_breakdown(self) -> List[dict]:
         with self.Session() as s:
@@ -558,14 +618,24 @@ class Repository:
                     .where(Proxy.source_trust_status == "pending")
                     .order_by(Proxy.score.desc())
                     .limit(limit))
-            return [
-                {"address": p.address, "protocol": p.protocol, "status": p.status,
-                 "anonymity": p.anonymity, "technical_score": round(p.score, 1),
-                 "source_trust_score": round(p.source_trust_score, 1),
-                 "latency_ms_median": p.latency_ms_median, "stability_pct": p.stability_pct,
-                 "last_tested_at": _iso(p.last_tested_at)}
-                for p in s.scalars(stmt)
-            ]
+            proxies = list(s.scalars(stmt))
+            reasons = self._trust_reasons(s, [p.id for p in proxies])
+            out = []
+            for p in proxies:
+                info = reasons.get(p.id, {})
+                out.append({
+                    "address": p.address, "protocol": p.protocol, "status": p.status,
+                    "anonymity": p.anonymity, "technical_score": round(p.score, 1),
+                    "source_trust_score": info.get("source_trust_score",
+                                                   round(p.source_trust_score, 1)),
+                    "trust_category": info.get("trust_category", p.source_trust_status),
+                    "trust_source": info.get("trust_source", "unknown"),
+                    "trust_reason": info.get(
+                        "trust_reason",
+                        "source trust not settled: this row may not be used until it is"),
+                    "latency_ms_median": p.latency_ms_median, "stability_pct": p.stability_pct,
+                    "last_tested_at": _iso(p.last_tested_at)})
+            return out
 
     def trust_breakdown(self) -> Dict[str, int]:
         with self.Session() as s:
