@@ -26,6 +26,10 @@ jobs:
     timeout-minutes: 330
     env:
       ELITE_ECHO_URL: ${{ vars.ELITE_ECHO_URL }}
+      # The engine reads ELITE_ECHO_SECRET (config/settings.py). It was set here as
+      # ELITE_SECRET_KEY, a name nothing reads, so every probe went out without the
+      # X-Elite-Key header, the echo endpoint answered 401, and every proxy failed.
+      ELITE_ECHO_SECRET: ${{ secrets.ELITE_SECRET_KEY }}
       ELITE_SECRET_KEY: ${{ secrets.ELITE_SECRET_KEY }}
       ELITE_CONCURRENCY: "50"
     steps:
