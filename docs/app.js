@@ -74,7 +74,7 @@ function renderDashboard() {
     ['Verified dead', fmt(counts.verified_dead), 'failed after retries'],
     ['Privacy passed', fmt(counts.privacy_passed), 'elite + anonymous'],
     ['Elite', fmt(counts.elite), 'every gate, including source trust'],
-    ['Success rate', pct(counts.success_rate_pct), 'alive / (alive + dead)'],
+    ['Success rate', pct(counts.success_rate_pct), counts.success_rate_pct === null ? 'no dead verdicts yet, so no rate' : 'alive / (alive + dead)'],
     ['Mean latency', counts.avg_latency_ms ? counts.avg_latency_ms + ' ms' : '—', 'median of samples, alive only'],
     ['Mean stability', counts.avg_stability_pct ? counts.avg_stability_pct + ' %' : '—', 'across alive'],
   ];

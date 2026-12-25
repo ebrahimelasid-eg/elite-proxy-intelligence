@@ -467,7 +467,9 @@ class Repository:
                 "trust_pending": trust.get("pending", 0),
                 "trust_excluded": trust.get("excluded", 0),
                 "avg_source_trust_score": round(avg_trust, 1) if avg_trust else None,
-                "success_rate_pct": round(alive / (alive + dead) * 100, 2) if (alive + dead) else 0.0,
+                # No dead verdicts means no denominator: report None rather than a
+                # flattering 100%, which is what 0 dead would otherwise produce.
+                "success_rate_pct": round(alive / (alive + dead) * 100, 2) if (alive + dead) else None,
             }
 
     def elite_rows(self, limit: int = 5000, filters: Optional[dict] = None) -> List[dict]:
