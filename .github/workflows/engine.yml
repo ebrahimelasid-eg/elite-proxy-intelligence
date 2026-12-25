@@ -53,27 +53,40 @@ jobs:
             echo "a database is already present; keeping it"
             exit 0
           fi
-          ART=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+          TMP=$(mktemp -d)
+          # One lineage: the operator database lives in the db-operator release and
+          # is rewritten by every successful run.  Run artifacts are the per-run
+          # copy that also survives a cancelled night.  Whichever is newer wins,
+          # and neither is accepted without an integrity check.
+          REL=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" \
                  -H "Accept: application/vnd.github+json" \
-                 "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts?name=proxies-db&per_page=20" \
-               | jq -r '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0:3][] | "\(.id) \(.created_at) \(.size_in_bytes)"')
-          if [ -z "$ART" ]; then
-            echo "no previous database artifact; starting from an empty database"
+                 "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/db-operator" 2>/dev/null || true)
+          if [ -n "$REL" ]; then
+            echo "$REL" | jq -r '.assets[]? | select(.name == "proxies-db.zip")
+              | "\(.updated_at // .created_at)|release|https://api.github.com/repos/'"$GITHUB_REPOSITORY"'/releases/assets/\(.id)"' > "$TMP/candidates"
+          fi
+          curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+               -H "Accept: application/vnd.github+json" \
+               "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts?name=proxies-db&per_page=20" \
+            | jq -r '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0:3][]
+              | "\(.created_at)|artifact|https://api.github.com/repos/'"$GITHUB_REPOSITORY"'/actions/artifacts/\(.id)/zip"' >> "$TMP/candidates"
+          if [ ! -s "$TMP/candidates" ]; then
+            echo "no previous database found; starting from an empty database"
             exit 0
           fi
-          while read -r id created size; do
-            [ -z "$id" ] && continue
-            echo "trying artifact $id created $created ($size bytes)"
+          sort -r "$TMP/candidates" -o "$TMP/candidates"
+          while IFS='|' read -r ts kind url; do
+            [ -z "$url" ] && continue
+            echo "trying $kind from $ts"
             if ! curl -sfL -H "Authorization: Bearer $GH_TOKEN" \
-                 "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" \
-                 -o /tmp/db.zip; then
-              echo "::warning::artifact $id did not download"
+                 -H "Accept: application/octet-stream" "$url" -o "$TMP/db.zip"; then
+              echo "::warning::$kind from $ts did not download"
               continue
             fi
             rm -f data/proxies.sqlite data/proxies.sqlite-wal data/proxies.sqlite-shm
-            python3 - <<'PY'
-          import os, zipfile
-          z = zipfile.ZipFile('/tmp/db.zip')
+            python3 - "$TMP/db.zip" <<'PY'
+          import os, sys, zipfile
+          z = zipfile.ZipFile(sys.argv[1])
           for name in z.namelist():
               base = os.path.basename(name)
               if base.startswith('proxies.sqlite'):
@@ -92,11 +105,11 @@ jobs:
           sys.exit(0 if ok == 'ok' and rows > 0 else 1)
           PY
             then
-              echo "restored the database from artifact $id"
+              echo "restored the database from $kind dated $ts"
               exit 0
             fi
-            echo "::warning::artifact $id unusable"
-          done <<< "$ART"
+            echo "::warning::$kind from $ts failed the integrity check"
+          done < "$TMP/candidates"
           rm -f data/proxies.sqlite data/proxies.sqlite-wal data/proxies.sqlite-shm
           echo "::warning::no usable previous database; starting from an empty database"
           exit 0
@@ -204,6 +217,46 @@ jobs:
           path: data/proxies.sqlite*
           retention-days: 7
           if-no-files-found: warn
+
+      - name: Save the database to the operator release
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          python3 - <<'PY'
+          import sqlite3
+          con = sqlite3.connect('data/proxies.sqlite')
+          con.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+          con.close()
+          PY
+          zip -1 -q /tmp/proxies-db.zip data/proxies.sqlite
+          REL_ID=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+                     -H "Accept: application/vnd.github+json" \
+                     "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/db-operator" \
+                   | jq -r '.id // empty')
+          if [ -z "$REL_ID" ]; then
+            REL_ID=$(curl -sf -X POST -H "Authorization: Bearer $GH_TOKEN" \
+                       -H "Accept: application/vnd.github+json" \
+                       -d '{"tag_name":"db-operator","name":"Operator database","body":"Rolling copy of the proxy database that every run continues from. Rewritten by each successful run."}' \
+                       "https://api.github.com/repos/$GITHUB_REPOSITORY/releases" | jq -r '.id // empty')
+          fi
+          if [ -z "$REL_ID" ]; then
+            echo "::warning::could not find or create the db-operator release"
+            exit 0
+          fi
+          for AID in $(curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+                         -H "Accept: application/vnd.github+json" \
+                         "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/$REL_ID/assets" \
+                       | jq -r '.[] | select(.name == "proxies-db.zip") | .id'); do
+            curl -sf -X DELETE -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/assets/$AID"
+          done
+          curl -sf -X POST -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Content-Type: application/zip" \
+            --data-binary @/tmp/proxies-db.zip \
+            "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$REL_ID/assets?name=proxies-db.zip" \
+            | jq -r '"saved the operator database: asset \(.id), \(.size) bytes"'
 
       - name: Say loudly that a cancelled or failed run published nothing
         if: cancelled() || failure()
