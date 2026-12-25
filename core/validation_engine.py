@@ -88,6 +88,10 @@ class ValidationEngine:
         self.own_ip: Optional[str] = None
         self._rate_lock = asyncio.Lock()
         self._next_slot = 0.0
+        # A failed probe records the failure but does not decide "dead" on its
+        # own.  Verdicts are applied only once the run is known to have finished,
+        # so a cancelled or timed-out run can never write a dead verdict.
+        self._pending_dead: Dict[int, str] = {}
 
     # ------------------------------------------------------------------ setup
     async def prepare(self) -> bool:
@@ -155,11 +159,21 @@ class ValidationEngine:
                 self.progress(self.stats)
 
         complete = processed > 0 and not self.stop_requested.is_set()
+        dead_applied = self._apply_dead_verdicts(run_id) if complete else 0
+        withheld = len(self._pending_dead) - dead_applied
+        if withheld:
+            self.repo.log(
+                "test",
+                f"run {run_id} did not finish: {withheld} dead verdicts withheld "
+                f"(failures recorded, status left unchanged)",
+                level="warning", detail={"run_id": run_id, "withheld": withheld})
+        note = "complete" if complete else "stopped early / no candidates"
+        if withheld:
+            note += f"; {withheld} dead verdicts withheld"
         self.repo.finish_run(run_id, self.stats.tested, self.stats.passed, self.stats.failed,
-                             self.stats.skipped,
-                             notes=("complete" if complete else "stopped early / no candidates"),
-                             complete=complete)
+                             self.stats.skipped, notes=note, complete=complete)
         return {"run_id": run_id, **self.stats.as_dict(), "complete": complete,
+                "dead_applied": dead_applied, "dead_withheld": withheld,
                 "shard": f"{shard_index}/{shard_count}", "cursor": cursor}
 
     # --------------------------------------------------------------- per proxy
@@ -303,13 +317,33 @@ class ValidationEngine:
                               "browser_usable_reason": usable_reason})
 
     def _mark_dead(self, row: dict, code: str) -> None:
-        failures = 1
+        """Record a failed probe without deciding the proxy is dead.
+
+        The failure itself is written immediately - error code, timestamp, next
+        eligible time, consecutive failure count - so nothing is lost and the
+        address stays re-testable.  The dead verdict is buffered and applied by
+        _apply_dead_verdicts only if the run finishes.
+        """
+        self._pending_dead[row["id"]] = code
+        failures = int(row.get("consecutive_failures") or 0) + 1
+        now = dt.datetime.now(dt.timezone.utc)
         self.repo.apply_outcome(row["id"], {
-            "status": "dead",
             "last_error_code": code,
-            "last_tested_at": dt.datetime.now(dt.timezone.utc),
-            "next_eligible_at": dt.datetime.now(dt.timezone.utc) + dt.timedelta(
+            "last_tested_at": now,
+            "next_eligible_at": now + dt.timedelta(
                 hours=self.settings.engine.revalidate_after_hours),
             "consecutive_failures": failures,
-            "score": 0.0,
         }, reason=f"connection failed: {code}")
+
+    def _apply_dead_verdicts(self, run_id: int) -> int:
+        """Apply the buffered dead verdicts for a run that finished."""
+        applied = 0
+        for proxy_id, code in list(self._pending_dead.items()):
+            self.repo.apply_outcome(proxy_id, {
+                "status": "dead",
+                "score": 0.0,
+                "last_error_code": code,
+            }, reason=f"run {run_id} finished; connection failed: {code}")
+            applied += 1
+        self._pending_dead.clear()
+        return applied

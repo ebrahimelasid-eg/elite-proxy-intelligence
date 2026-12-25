@@ -49,10 +49,25 @@ async function loadAll() {
   renderPending();
 }
 
+function renderCoverage() {
+  const el = document.getElementById('coverage-banner');
+  if (!el) return;
+  const counts = state.results.counts || {};
+  const cov = counts.coverage || {};
+  if (!cov.partial) { el.innerHTML = ''; el.hidden = true; return; }
+  el.hidden = false;
+  el.innerHTML = '<strong>Partial data.</strong> ' + esc(fmt(cov.tested)) + ' of '
+    + esc(fmt(cov.candidates_total)) + ' candidates tested ('
+    + esc(String(cov.coverage_pct)) + '%). ' + esc(fmt(cov.untested))
+    + ' have never been tested, so the alive and dead counts below cover only the tested part.';
+}
+
 function renderDashboard() {
   const counts = state.results.counts || {};
+  renderCoverage();
   const cards = [
     ['Candidates imported', fmt(counts.candidates_total), 'unique addresses in the database'],
+    ['Coverage', pct(counts.coverage_pct), counts.partial ? 'partial: some addresses never tested' : 'every candidate tested'],
     ['Engine probes', fmt(counts.engine_probes), 'full pipeline: connection, latency, stability, privacy'],
     ['Scale probes', fmt(counts.scale_tested), 'one fast transfer each, not a dead verdict'],
     ['Verified alive', fmt(counts.verified_alive), 'carried a full transfer'],

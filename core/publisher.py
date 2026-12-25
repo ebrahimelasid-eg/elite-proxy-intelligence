@@ -31,6 +31,18 @@ class Publisher:
     def build(self, run: Optional[dict] = None, import_stats: Optional[List[dict]] = None,
               provider_states: Optional[List[dict]] = None) -> Dict[str, dict]:
         counts = self.repo.counts()
+        total = counts.get("candidates_total") or 0
+        tested = counts.get("tested") or 0
+        coverage = {
+            "tested": tested,
+            "candidates_total": total,
+            "untested": max(0, total - tested),
+            "coverage_pct": round(tested / total * 100, 2) if total else 0.0,
+            "partial": bool(total and tested < total),
+        }
+        counts["coverage"] = coverage
+        counts["partial"] = coverage["partial"]
+        counts["coverage_pct"] = coverage["coverage_pct"]
         sources = self.repo.source_breakdown()
         elite_rows = self.repo.elite_rows(limit=ELITE_PAGE_LIMIT, filters={"elite_only": True})
         pending_rows = self.repo.pending_review_rows(limit=ELITE_PAGE_LIMIT)
@@ -72,7 +84,10 @@ class Publisher:
                 "counts come from SQL queries over data/proxies.sqlite",
                 f"elite list published up to {ELITE_PAGE_LIMIT} rows; elite_total is the true count",
                 "privacy verdicts require a completed test against the operator-owned echo endpoint",
+                "coverage.tested counts every address the engine has tested at least once; when it is "
+                "below candidates_total the report is partial and the dashboard says so",
             ],
+            "coverage": coverage,
             "elite_total": counts.get("elite", 0),
             "elite_published": len(elite_rows),
             "pending_review_total": counts.get("trust_pending", 0),

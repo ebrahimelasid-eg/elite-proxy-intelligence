@@ -124,3 +124,45 @@ async def test_concurrency_limit_is_respected(tmp_path, monkeypatch):
     assert state["peak"] <= 3
     assert engine.stats.tested == 20
     repo.close()
+
+
+async def test_unfinished_run_applies_no_dead_verdict(tmp_path):
+    """A run that does not finish records failures but decides nothing."""
+    async with running_echo() as (echo, _app):
+        settings = Settings()
+        settings.db_path = tmp_path / "v3.sqlite"
+        settings.docs_data_dir = tmp_path / "docs"
+        settings.probe.local_echo_url = echo.url
+        settings.probe.echo_base_url = ""
+        settings.probe.latency_samples = 1
+        settings.probe.stability_rounds = 1
+        settings.probe.stability_interval_s = 0
+        settings.engine.concurrency = 2
+        settings.engine.batch_size = 10
+
+        repo = Repository(settings.db_path)
+        repo.create_all()
+        seed(repo, [("127.0.0.1:9", "http")])
+
+        engine = ValidationEngine(repo, settings)
+        engine.progress = lambda stats: engine.stop_requested.set()
+
+        result = await engine.run("stopped-run", limit=0, shard_index=0, shard_count=1)
+
+        assert result["complete"] is False
+        assert result["failed"] == 1
+        assert result["dead_withheld"] == 1
+        assert result["dead_applied"] == 0
+
+        counts = repo.counts()
+        assert counts["by_status"].get("dead", 0) == 0
+        assert counts["by_status"].get("new", 0) == 1
+
+        with repo.Session() as s:
+            from database.models import Proxy
+            row = s.query(Proxy).one()
+            assert row.status == "new"
+            assert row.last_error_code is not None
+            assert row.consecutive_failures == 1
+            assert row.last_tested_at is not None
+        repo.close()

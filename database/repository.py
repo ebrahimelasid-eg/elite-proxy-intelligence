@@ -275,6 +275,7 @@ class Repository:
                     "password_enc": p.password_enc, "network_type": p.network_type,
                     "provider_key": p.provider_key,
                     "source_trust_status": p.source_trust_status,
+                    "consecutive_failures": p.consecutive_failures,
                 }
                 for p in s.scalars(stmt)
             ]

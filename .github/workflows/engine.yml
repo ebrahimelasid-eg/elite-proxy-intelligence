@@ -41,13 +41,63 @@ jobs:
         if: ${{ inputs.mode != 'validate' }}
         run: python main.py fetch
 
+      # The engine withholds every dead verdict until a run finishes, so a run
+      # killed by this timeout records failures but changes no status.
       - name: Validate candidates
         if: ${{ inputs.mode != 'fetch' }}
         run: python main.py validate --limit "${{ inputs.limit || '0' }}"
 
+      # Publishing, guarding and committing happen only when the steps above
+      # succeeded. A cancelled or failed run may not commit a report.
       - name: Publish dashboard data
-        if: always()
+        if: success()
         run: python main.py report
+
+      - name: Check the report has real numbers
+        id: guard
+        if: success()
+        run: |
+          python - <<'PY'
+          import json, sys, sqlite3
+          counts = json.load(open('docs/data/results.json'))['counts']
+          total = counts.get('candidates_total') or 0
+          print(f"candidates_total={total} tested={counts.get('tested')} "
+                f"coverage={counts.get('coverage_pct')}% partial={counts.get('partial')}")
+          if total <= 0:
+              print("::error::report has no candidates; refusing to commit")
+              sys.exit(1)
+          try:
+              con = sqlite3.connect('data/proxies.sqlite')
+              row = con.execute(
+                  "select id, complete, notes from test_runs order by id desc limit 1").fetchone()
+          except Exception as exc:
+              print(f"::error::cannot read the run record: {exc}")
+              sys.exit(1)
+          if row is None:
+              print("::error::no run record; refusing to commit")
+              sys.exit(1)
+          run_id, complete, notes = row
+          print(f"last run id={run_id} complete={complete} notes={notes}")
+          if not complete:
+              print("::error::the last run did not finish; refusing to commit its report")
+              sys.exit(1)
+          with open(__import__('os').environ['GITHUB_OUTPUT'], 'a') as fh:
+              fh.write("has_data=true\n")
+              fh.write(f"partial={'true' if counts.get('partial') else 'false'}\n")
+          PY
+
+      - name: Commit published data
+        if: success() && steps.guard.outputs.has_data == 'true'
+        run: |
+          git config user.name "elite-proxy-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add docs/data
+          if [ "${{ steps.guard.outputs.partial }}" = "true" ]; then
+            git commit -m "data: partial scan $(date -u +%FT%TZ) (coverage below 100%, labelled on the dashboard)" || echo "nothing to commit"
+          else
+            git commit -m "data: scan $(date -u +%FT%TZ)" || echo "nothing to commit"
+          fi
+          git push || echo "push skipped"
 
       - name: Keep the database as an artifact
         if: always()
@@ -58,19 +108,8 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-      - name: Check the report has real numbers
-        id: guard
-        if: always()
+      - name: Say loudly that a cancelled or failed run published nothing
+        if: cancelled() || failure()
         run: |
-          COUNT=$(python -c "import json;print(json.load(open('docs/data/results.json'))['counts']['candidates_total'])" 2>/dev/null || echo 0)
-          echo "candidates_total=$COUNT"
-          if [ "$COUNT" -gt 0 ]; then echo "has_data=true" >> "$GITHUB_OUTPUT"; else echo "has_data=false" >> "$GITHUB_OUTPUT"; fi
-
-      - name: Commit published data
-        if: always() && steps.guard.outputs.has_data == 'true'
-        run: |
-          git config user.name "elite-proxy-bot"
-          git config user.email "actions@users.noreply.github.com"
-          git add docs/data
-          git commit -m "data: scan $(date -u +%FT%TZ)" || echo "nothing to commit"
-          git push || echo "push skipped"
+          echo "::error::run did not finish - no report was published and no dead verdict was applied"
+          exit 1
