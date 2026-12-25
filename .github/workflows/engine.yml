@@ -18,6 +18,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   scan:
@@ -36,6 +37,100 @@ jobs:
           cache: pip
 
       - run: pip install -r requirements.txt
+
+      # Each run starts where the last one finished: the previous run's database
+      # artifact is restored before anything else, so a nightly builds on the
+      # previous night instead of re-importing from zero. A run that is cancelled
+      # or fails still uploads its database at the end, so the next run continues
+      # from the furthest point reached.
+      - name: Restore the database from the last run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          mkdir -p data
+          if [ -f data/proxies.sqlite ]; then
+            echo "a database is already present; keeping it"
+            exit 0
+          fi
+          ART=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" \
+                 -H "Accept: application/vnd.github+json" \
+                 "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts?name=proxies-db&per_page=20" \
+               | jq -r '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0:3][] | "\(.id) \(.created_at) \(.size_in_bytes)"')
+          if [ -z "$ART" ]; then
+            echo "no previous database artifact; starting from an empty database"
+            exit 0
+          fi
+          while read -r id created size; do
+            [ -z "$id" ] && continue
+            echo "trying artifact $id created $created ($size bytes)"
+            if ! curl -sfL -H "Authorization: Bearer $GH_TOKEN" \
+                 "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" \
+                 -o /tmp/db.zip; then
+              echo "::warning::artifact $id did not download"
+              continue
+            fi
+            rm -f data/proxies.sqlite data/proxies.sqlite-wal data/proxies.sqlite-shm
+            python3 - <<'PY'
+          import os, zipfile
+          z = zipfile.ZipFile('/tmp/db.zip')
+          for name in z.namelist():
+              base = os.path.basename(name)
+              if base.startswith('proxies.sqlite'):
+                  open(os.path.join('data', base), 'wb').write(z.read(name))
+          PY
+            if python3 - <<'PY'
+          import sqlite3, sys
+          try:
+              con = sqlite3.connect('data/proxies.sqlite')
+              ok = con.execute('PRAGMA quick_check').fetchone()[0]
+              rows = con.execute('select count(*) from proxies').fetchone()[0]
+          except Exception as exc:
+              print(f'unusable: {exc}')
+              sys.exit(1)
+          print(f'quick_check={ok} proxies={rows}')
+          sys.exit(0 if ok == 'ok' and rows > 0 else 1)
+          PY
+            then
+              echo "restored the database from artifact $id"
+              exit 0
+            fi
+            echo "::warning::artifact $id unusable"
+          done <<< "$ART"
+          rm -f data/proxies.sqlite data/proxies.sqlite-wal data/proxies.sqlite-shm
+          echo "::warning::no usable previous database; starting from an empty database"
+          exit 0
+
+      # The same rule the engine enforces, applied to inherited state: a dead
+      # verdict that came from a run which never finished is not a verdict. The
+      # failure rows are kept; the proxy goes back to being testable.
+      - name: Clear dead verdicts inherited from unfinished runs
+        run: |
+          python3 - <<'PY'
+          import sqlite3, sys
+          con = sqlite3.connect('data/proxies.sqlite')
+          cur = con.cursor()
+          bad = [r[0] for r in cur.execute('select id from test_runs where complete = 0')]
+          if not bad:
+              print('no unfinished runs in this database')
+              sys.exit(0)
+          marks = ','.join('?' * len(bad))
+          rows = cur.execute(f"""
+              select p.id from proxies p
+              join test_results t on t.proxy_id = p.id
+              where p.status = 'dead' and t.kind = 'connection' and t.success = 0
+                and t.run_id in ({marks})
+                and t.id = (select max(id) from test_results
+                            where proxy_id = p.id and kind = 'connection')
+          """, bad).fetchall()
+          ids = [r[0] for r in rows]
+          print(f'unfinished runs: {bad}; dead verdicts attributable to them: {len(ids)}')
+          if ids:
+              cur.executemany("update proxies set status = 'new', next_eligible_at = null where id = ? and status = 'dead'", [(i,) for i in ids])
+              con.commit()
+              print(f'cleared {len(ids)} dead verdicts; those rows are testable again')
+          con.close()
+          PY
 
       - name: Fetch and import sources
         if: ${{ inputs.mode != 'validate' }}
