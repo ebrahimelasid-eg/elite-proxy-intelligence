@@ -126,7 +126,9 @@ jobs:
           ids = [r[0] for r in rows]
           print(f'unfinished runs: {bad}; dead verdicts attributable to them: {len(ids)}')
           if ids:
-              cur.executemany("update proxies set status = 'new', next_eligible_at = null where id = ? and status = 'dead'", [(i,) for i in ids])
+              cur.executemany("""update proxies set status = 'new', next_eligible_at = null,
+                                       last_tested_at = null
+                                where id = ? and status = 'dead'""", [(i,) for i in ids])
               con.commit()
               print(f'cleared {len(ids)} dead verdicts; those rows are testable again')
           con.close()
