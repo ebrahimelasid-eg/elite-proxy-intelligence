@@ -1,0 +1,86 @@
+name: diag-egress
+
+# Manual only. Answers one question: can a GitHub-hosted runner reach proxy
+# endpoints and the echo endpoint at all? It never touches the database, the
+# dashboard or the scan workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  egress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Outbound reachability from this runner
+        run: |
+          python3 - <<'PY'
+          import socket, ssl, time, urllib.request
+
+          ECHO_HOST = "elite-echo.ebrahimelasid.workers.dev"
+
+          # Addresses this project already proved open from another machine.
+          targets = [
+              ("139.162.185.210", 3128),
+              ("3.26.98.202", 1111),
+              ("193.181.35.71", 8118),
+              ("8.130.74.114", 8080),
+              ("43.252.214.195", 80),
+              ("104.16.52.121", 80),
+              ("172.64.89.52", 80),
+              ("51.17.99.116", 9627),
+              ("1.1.1.1", 443),
+              ("1.1.1.1", 8080),
+          ]
+
+          print("== plain TCP reachability ==")
+          open_proxies = []
+          for host, port in targets:
+              started = time.time()
+              try:
+                  sock = socket.create_connection((host, port), timeout=8)
+                  sock.close()
+                  print(f"TCP {host}:{port} open in {int((time.time()-started)*1000)} ms")
+                  if port not in (443,):
+                      open_proxies.append((host, port))
+              except Exception as exc:
+                  print(f"TCP {host}:{port} FAILED after {int((time.time()-started)*1000)} ms: {type(exc).__name__}: {exc}")
+
+          print("== echo endpoint, direct from the runner ==")
+          try:
+              started = time.time()
+              resp = urllib.request.urlopen(f"https://{ECHO_HOST}/", timeout=15)
+              body = resp.read(400)
+              print(f"direct https {resp.status} in {int((time.time()-started)*1000)} ms, {len(body)} bytes")
+              print("body head:", body[:200])
+          except Exception as exc:
+              print(f"direct https FAILED: {type(exc).__name__}: {exc}")
+
+          print("== echo endpoint through a proxy (CONNECT + TLS) ==")
+          for host, port in open_proxies[:3]:
+              try:
+                  sock = socket.create_connection((host, port), timeout=10)
+                  sock.sendall(f"CONNECT {ECHO_HOST}:443 HTTP/1.1\r\nHost: {ECHO_HOST}:443\r\n\r\n".encode())
+                  status = sock.recv(200).decode("latin-1").split("\r\n")[0]
+                  print(f"proxy {host}:{port} CONNECT -> {status!r}")
+                  if "200" in status:
+                      ctx = ssl.create_default_context()
+                      tls = ctx.wrap_socket(sock, server_hostname=ECHO_HOST)
+                      tls.sendall(f"GET / HTTP/1.1\r\nHost: {ECHO_HOST}\r\nConnection: close\r\n\r\n".encode())
+                      head = tls.recv(300).decode("latin-1").split("\r\n")[0]
+                      print(f"proxy {host}:{port} TLS+GET -> {head!r}")
+                      tls.close()
+                  else:
+                      sock.close()
+              except Exception as exc:
+                  print(f"proxy {host}:{port} FAILED: {type(exc).__name__}: {exc}")
+
+          print("== control: general internet egress ==")
+          try:
+              resp = urllib.request.urlopen("https://api.github.com/meta", timeout=15)
+              print("api.github.com", resp.status)
+          except Exception as exc:
+              print("api.github.com FAILED:", exc)
+          PY
