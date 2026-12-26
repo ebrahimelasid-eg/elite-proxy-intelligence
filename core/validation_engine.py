@@ -121,7 +121,7 @@ class ValidationEngine:
 
     # ------------------------------------------------------------------- main
     async def run(self, run_key: str, limit: int = 0, shard_index: int = 0,
-                  shard_count: int = 1) -> dict:
+                  shard_count: int = 1, budget_seconds: float = 0) -> dict:
         settings = self.settings
         run_id = self.repo.start_run("full", shard_index, shard_count, {
             "concurrency": settings.engine.concurrency,
@@ -137,6 +137,9 @@ class ValidationEngine:
         sem = asyncio.Semaphore(max(1, settings.engine.concurrency))
         batch_size = settings.engine.batch_size
         processed = 0
+        started = time.time()
+        budget_hit = False
+        wrapped = False
 
         while True:
             if self.stop_requested.is_set():
@@ -145,8 +148,24 @@ class ValidationEngine:
                 break
             if target and processed >= target:
                 break
+            # A run has to end inside the job that runs it. The budget is a
+            # deliberate finish, not a failure: the probes it made are real, so
+            # its verdicts stand and the run can publish.
+            if budget_seconds and time.time() - started >= budget_seconds:
+                budget_hit = True
+                self.repo.log("test", f"run budget reached after {self.stats.tested} proxies",
+                              detail={"budget_seconds": budget_seconds})
+                break
             take = batch_size if not target else min(batch_size, target - processed)
             rows = self.repo.next_candidates(take, shard_index, shard_count, after_id=cursor)
+            if not rows and cursor > 0 and not wrapped:
+                # end of the eligible list: start a new pass from the beginning
+                # instead of stopping, so a run that outlives one pass keeps going
+                self.repo.log("test", "reached the end of the eligible list; starting a new pass")
+                cursor = 0
+                wrapped = True
+                self.repo.save_shard_checkpoint(run_key, shard_index, cursor, done)
+                continue
             if not rows:
                 break
             tasks = [asyncio.create_task(self._probe_one(row, run_id, sem)) for row in rows]
@@ -168,6 +187,8 @@ class ValidationEngine:
                 f"(failures recorded, status left unchanged)",
                 level="warning", detail={"run_id": run_id, "withheld": withheld})
         note = "complete" if complete else "stopped early / no candidates"
+        if budget_hit:
+            note = f"complete; budget of {int(budget_seconds)}s reached after {self.stats.tested} proxies"
         if withheld:
             note += f"; {withheld} dead verdicts withheld"
         self.repo.finish_run(run_id, self.stats.tested, self.stats.passed, self.stats.failed,
@@ -188,6 +209,15 @@ class ValidationEngine:
             except Exception as exc:  # noqa: BLE001 - one bad proxy must not kill the run
                 self.stats.failed += 1
                 self.stats.errors[type(exc).__name__] = self.stats.errors.get(type(exc).__name__, 0) + 1
+                # A probe that blew up is not a verdict, but it must not be retried
+                # in the same run either: mark it tested and move its next attempt out.
+                now = dt.datetime.now(dt.timezone.utc)
+                self.repo.apply_outcome(row["id"], {
+                    "last_error_code": type(exc).__name__[:40],
+                    "last_tested_at": now,
+                    "next_eligible_at": now + dt.timedelta(
+                        hours=self.settings.engine.revalidate_after_hours),
+                }, reason=f"probe error: {type(exc).__name__}")
                 self.repo.log("error", f"probe failed for proxy {row['id']}: {exc}", level="error")
 
     async def _probe_pipeline(self, row: dict, run_id: int) -> None:

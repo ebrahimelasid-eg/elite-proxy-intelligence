@@ -142,7 +142,8 @@ async def cmd_validate(args) -> int:
         except NotImplementedError:  # pragma: no cover - windows
             pass
     result = await engine.run(run_key(), limit=args.limit,
-                              shard_index=args.shard_index, shard_count=args.shard_count)
+                              shard_index=args.shard_index, shard_count=args.shard_count,
+                              budget_seconds=getattr(args, "budget_seconds", 0) or 0)
     print(json.dumps(result, indent=2))
     repo.close()
     return 0
@@ -154,7 +155,8 @@ async def cmd_run(args) -> int:
     import_stats = await _fetch(settings, repo, only=args.only)
     engine = ValidationEngine(repo, settings)
     result = await engine.run(run_key(), limit=args.limit,
-                              shard_index=args.shard_index, shard_count=args.shard_count)
+                              shard_index=args.shard_index, shard_count=args.shard_count,
+                              budget_seconds=getattr(args, "budget_seconds", 0) or 0)
     publisher = Publisher(repo, settings)
     published = publisher.publish(run={**result, "import": import_stats})
     print(json.dumps({"import": import_stats, "validation": result,
@@ -212,6 +214,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     val = sub.add_parser("validate", help="test candidates")
     val.add_argument("--limit", type=int, default=0)
+    val.add_argument("--budget-seconds", type=float,
+                     default=float(os.environ.get("ELITE_BUDGET_SECONDS", 0) or 0),
+                     help="stop cleanly after this many seconds and still publish")
     val.add_argument("--shard-index", type=int, default=int(os.environ.get("ELITE_SHARD_INDEX", 0)))
     val.add_argument("--shard-count", type=int, default=int(os.environ.get("ELITE_SHARD_COUNT", 1)))
     val.set_defaults(func=cmd_validate)

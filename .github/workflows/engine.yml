@@ -9,6 +9,9 @@ on:
       limit:
         description: "max candidates to validate (0 = no cap)"
         default: "0"
+      budget_seconds:
+        description: "stop cleanly after this many seconds and still publish (0 = no budget)"
+        default: "18000"
   schedule:
     - cron: "0 2 * * *"   # 02:00 UTC = 04:00 Cairo
 
@@ -25,6 +28,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 330
     env:
+      # Scheduled runs share one run key so the checkpoint in the restored
+      # database carries them forward from where the last night stopped.
+      ELITE_RUN_KEY: ${{ github.event_name == 'schedule' && 'nightly' || github.run_id }}
       ELITE_ECHO_URL: ${{ vars.ELITE_ECHO_URL }}
       # The engine reads ELITE_ECHO_SECRET (config/settings.py). It was set here as
       # ELITE_SECRET_KEY, a name nothing reads, so every probe went out without the
@@ -162,7 +168,7 @@ jobs:
       # killed by this timeout records failures but changes no status.
       - name: Validate candidates
         if: ${{ inputs.mode != 'fetch' }}
-        run: python main.py validate --limit "${{ inputs.limit || '0' }}"
+        run: python main.py validate --limit "${{ inputs.limit || '0' }}" --budget-seconds "${{ inputs.budget_seconds || '18000' }}"
 
       # Publishing, guarding and committing happen only when the steps above
       # succeeded. A cancelled or failed run may not commit a report.

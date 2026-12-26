@@ -166,3 +166,39 @@ async def test_unfinished_run_applies_no_dead_verdict(tmp_path):
             assert row.consecutive_failures == 1
             assert row.last_tested_at is not None
         repo.close()
+
+
+async def test_budget_stops_cleanly_and_publishes(tmp_path, monkeypatch):
+    """A run that hits its time budget is finished, not failed."""
+    import core.validation_engine as ve
+    from testing.proxy_client import ProbeResult
+
+    async def slow_failure(proxy, endpoint, timeout=12.0, connect_timeout=8.0, declared=None, **kw):
+        await asyncio.sleep(0.05)
+        return None, ProbeResult(ok=False, error_code="TIMEOUT")
+
+    monkeypatch.setattr(ve, "protocol_test", slow_failure)
+
+    settings = Settings()
+    settings.db_path = tmp_path / "b.sqlite"
+    settings.docs_data_dir = tmp_path / "docs"
+    settings.engine.concurrency = 2
+    settings.engine.batch_size = 2
+    settings.probe.echo_base_url = "http://127.0.0.1:1"
+
+    repo = Repository(settings.db_path)
+    repo.create_all()
+    seed(repo, [(f"9.9.9.{i}:8080", "http") for i in range(1, 21)])
+
+    engine = ValidationEngine(repo, settings)
+    result = await engine.run("budget", limit=0, shard_index=0, shard_count=1, budget_seconds=0.15)
+
+    assert result["complete"] is True          # a budget stop is a finish, so it may publish
+    assert result["tested"] > 0
+    assert result["tested"] < 20               # it stopped early rather than running the lot
+    with repo.Session() as s:
+        from database.models import TestRun
+        run = s.query(TestRun).order_by(TestRun.id.desc()).first()
+        assert run.complete is True
+        assert "budget" in (run.notes or "")
+    repo.close()
