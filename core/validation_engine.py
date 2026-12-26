@@ -178,8 +178,10 @@ class ValidationEngine:
                 self.progress(self.stats)
 
         complete = processed > 0 and not self.stop_requested.is_set()
+        pending = len(self._pending_dead)
         dead_applied = self._apply_dead_verdicts(run_id) if complete else 0
-        withheld = len(self._pending_dead) - dead_applied
+        # _apply_dead_verdicts empties the buffer, so count before it runs
+        withheld = 0 if complete else pending
         if withheld:
             self.repo.log(
                 "test",
